@@ -1,0 +1,37 @@
+name: Build DMG
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Test
+        run: swift test
+
+      - name: Build universal DMG
+        run: ./scripts/build-dmg.sh universal
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonitorMixer.dmg
+          path: dist/MonitorMixer.dmg
+
+      - name: Attach DMG to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MonitorMixer.dmg
+          generate_release_notes: true

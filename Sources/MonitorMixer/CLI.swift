@@ -9,9 +9,10 @@ enum CLI {
       MonitorMixer                         Open the menu bar app
       MonitorMixer permissions             Check access without requesting it
       MonitorMixer keys [--consume]         Log media keys only; no DDC calls
-      MonitorMixer list [--debug]           Read EDID and probe volume + mute
-      MonitorMixer get [--display ID]       Read volume and mute
+      MonitorMixer list [--debug]           Read EDID and probe volume + mute + brightness
+      MonitorMixer get [--display ID]       Read volume, mute and brightness
       MonitorMixer set-volume PERCENT [--display ID] [--debug]
+      MonitorMixer set-brightness PERCENT [--display ID] [--debug]
       MonitorMixer mute on|off [--display ID] [--debug]
 
     ID is a unique EDID hash prefix printed by list (or its full endpoint ID).
@@ -31,10 +32,10 @@ enum CLI {
                 display = rest[index + 1]; rest.removeSubrange(index...(index + 1))
             }
             DebugLog.shared.enabled = debug || command == "keys"
-            let positionalCount = command == "set-volume" || command == "mute" ? 1 : 0
+            let positionalCount = command == "set-volume" || command == "set-brightness" || command == "mute" ? 1 : 0
             guard rest.count == positionalCount, !rest.contains(where: { $0.hasPrefix("--") }) else { throw MixerError.invalid(help) }
             guard !consume || command == "keys" else { throw MixerError.invalid("--consume is only for keys") }
-            guard display == nil || ["get", "set-volume", "mute"].contains(command) else { throw MixerError.invalid("--display is only for get, set-volume, or mute") }
+            guard display == nil || ["get", "set-volume", "set-brightness", "mute"].contains(command) else { throw MixerError.invalid("--display is only for get, set-volume, set-brightness, or mute") }
             if command == "permissions" {
                 print(PermissionStatus().description)
                 if let out = AudioOutput.current {
@@ -58,12 +59,17 @@ enum CLI {
                 withExtendedLifetime(tap) { CFRunLoopRun() }
                 return 0
             }
-            guard ["list", "get", "set-volume", "mute"].contains(command) else { throw MixerError.invalid(help) }
+            guard ["list", "get", "set-volume", "set-brightness", "mute"].contains(command) else { throw MixerError.invalid(help) }
             var requestedPercent: Int?
+            var requestedBrightness: Int?
             var requestedMute: Bool?
             if command == "set-volume" {
                 guard let percent = Int(rest[0]), (0...100).contains(percent) else { throw MixerError.invalid("Volume must be an integer from 0 to 100") }
                 requestedPercent = percent
+            }
+            if command == "set-brightness" {
+                guard let percent = Int(rest[0]), (0...100).contains(percent) else { throw MixerError.invalid("Brightness must be an integer from 0 to 100") }
+                requestedBrightness = percent
             }
             if command == "mute" {
                 guard ["on", "off"].contains(rest[0]) else { throw MixerError.invalid("Mute must be on or off") }
@@ -98,6 +104,15 @@ enum CLI {
                 monitor.rawVolume = try monitor.client.setVerified(0x62, value: raw).current
                 MixerPreferences.store.set(monitor.snapshot.percent, forKey: "volume.\(monitor.endpoint.edid.key)")
             }
+            if let percent = requestedBrightness {
+                guard let scale = monitor.brightnessScale else { throw MixerError.unsupported(0x10) }
+                let raw = scale.raw(percent: percent)
+                print("Setting \(monitor.endpoint.edid.name) brightness to \(percent)% (VCP 0x10 raw \(raw))")
+                monitor.rawBrightness = try monitor.client.setVerified(0x10, value: raw).current
+                if let brightness = monitor.brightnessPercent {
+                    MixerPreferences.store.set(brightness, forKey: "brightness.\(monitor.endpoint.edid.key)")
+                }
+            }
             if let mute = requestedMute {
                 guard monitor.muted != nil else { throw MixerError.unsupported(0x8d) }
                 _ = try monitor.client.setVerified(0x8d, value: mute ? 1 : 2)
@@ -112,7 +127,10 @@ enum CLI {
     }
     private static func printState(_ monitor: Monitor) {
         let s = monitor.snapshot
-        print("Volume: \(s.percent)% (raw \(monitor.rawVolume)/\(monitor.scale.maximum)); mute: \(s.muted.map { $0 ? "on" : "off" } ?? "unsupported/unknown")")
+        let brightness = s.brightnessPercent.map { percent in
+            "\(percent)% (raw \(monitor.rawBrightness ?? 0)/\(monitor.brightnessScale?.maximum ?? 0))"
+        } ?? "unsupported/unknown"
+        print("Volume: \(s.percent)% (raw \(monitor.rawVolume)/\(monitor.scale.maximum)); mute: \(s.muted.map { $0 ? "on" : "off" } ?? "unsupported/unknown"); brightness: \(brightness)")
     }
     private static func removeFlag(_ flag: String, from args: inout [String]) -> Bool {
         guard let index = args.firstIndex(of: flag) else { return false }

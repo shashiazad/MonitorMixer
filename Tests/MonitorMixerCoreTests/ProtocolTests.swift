@@ -40,7 +40,7 @@ final class ProtocolTests: XCTestCase {
         let client = DDCClient(transport: bus, pause: { _ in })
         XCTAssertThrowsError(try client.set(0x62, value: 50))
         XCTAssertEqual(bus.writes.count, 3)
-        XCTAssertThrowsError(try client.set(0x10, value: 50))
+        XCTAssertThrowsError(try client.set(0x12, value: 50))
         XCTAssertThrowsError(try client.set(0x8d, value: 0x0101))
         XCTAssertEqual(bus.writes.count, 3)
     }

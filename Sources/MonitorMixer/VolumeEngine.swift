@@ -8,6 +8,9 @@ final class Monitor {
     var rawVolume: UInt16
     var muted: Bool?
     var muteIssue: String?
+    var rawBrightness: UInt16?
+    var brightnessScale: BrightnessScale?
+    var brightnessIssue: String?
     init(endpoint: DisplayEndpoint) throws {
         self.endpoint = endpoint
         client = DDCClient(transport: endpoint.transport, log: { DebugLog.shared.write($0) })
@@ -28,11 +31,34 @@ final class Monitor {
             }
             DebugLog.shared.write("Mute probe unavailable: \(error.localizedDescription)")
         }
+        // Brightness is optional: a monitor that rejects VCP 0x10 keeps working
+        // volume/mute, it just gets no brightness slider.
+        do {
+            let brightness = try client.get(0x10)
+            let scale = try BrightnessScale(maximum: brightness.maximum)
+            guard brightness.current <= brightness.maximum else { throw MixerError.invalid("Monitor brightness is outside its reported range") }
+            brightnessScale = scale
+            rawBrightness = brightness.current
+        } catch {
+            brightnessScale = nil
+            rawBrightness = nil
+            if case MixerError.unsupported(0x10) = error {
+                brightnessIssue = "The monitor reports brightness (VCP 0x10) as unsupported."
+            } else {
+                brightnessIssue = "Brightness probe failed: \(error.localizedDescription)."
+            }
+            DebugLog.shared.write("Brightness probe unavailable: \(error.localizedDescription)")
+        }
+    }
+    var brightnessPercent: Int? {
+        guard let rawBrightness, let brightnessScale else { return nil }
+        return brightnessScale.percent(raw: rawBrightness)
     }
     var snapshot: MonitorSnapshot {
         MonitorSnapshot(id: endpoint.id, key: endpoint.edid.key, name: endpoint.edid.name,
                         vendor: endpoint.edid.vendor, lenovo: endpoint.edid.isLenovoL27h4A,
-                        percent: scale.percent(raw: rawVolume), muted: muted, muteIssue: muteIssue, route: endpoint.route)
+                        percent: scale.percent(raw: rawVolume), muted: muted, muteIssue: muteIssue, route: endpoint.route,
+                        brightnessPercent: brightnessPercent, brightnessIssue: brightnessIssue)
     }
 }
 
@@ -46,6 +72,8 @@ struct MonitorSnapshot: Identifiable {
     let muted: Bool?
     let muteIssue: String?
     let route: String
+    let brightnessPercent: Int?
+    let brightnessIssue: String?
 }
 
 /// All handles, probes, retries, and writes stay on this queue.
@@ -95,6 +123,21 @@ final class VolumeEngine {
                 if let muted, monitor.muted != nil, monitor.muted != muted {
                     _ = try monitor.client.setVerified(0x8d, value: muted ? 1 : 2)
                     monitor.muted = muted
+                }
+                return monitor.snapshot
+            }
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+    func applyBrightness(id: String, percent: Int, completion: @escaping (Result<MonitorSnapshot, Error>) -> Void) {
+        queue.async {
+            let result: Result<MonitorSnapshot, Error> = Result {
+                guard let monitor = self.monitors[id] else { throw MixerError.invalid("Target disconnected; rescan displays") }
+                guard let scale = monitor.brightnessScale, let current = monitor.rawBrightness else { throw MixerError.unsupported(0x10) }
+                let raw = scale.raw(percent: percent)
+                if raw != current {
+                    let actual = try monitor.client.setVerified(0x10, value: raw)
+                    monitor.rawBrightness = actual.current
                 }
                 return monitor.snapshot
             }

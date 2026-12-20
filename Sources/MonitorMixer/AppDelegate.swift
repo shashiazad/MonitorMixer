@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let window = NSWindow(contentViewController: controller)
             window.title = "MonitorMixer"
             window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 620, height: 700))
+            window.setContentSize(NSSize(width: 620, height: 710))
             window.isReleasedWhenClosed = false
             window.center(); self.window = window
         }

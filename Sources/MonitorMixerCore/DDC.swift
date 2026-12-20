@@ -92,7 +92,7 @@ public final class DDCClient {
         }
     }
     public func set(_ code: UInt8, value: UInt16) throws {
-        guard code == 0x62 || code == 0x8d else { throw MixerError.invalid("Only volume and mute writes are allowed") }
+        guard code == 0x62 || code == 0x8d || code == 0x10 else { throw MixerError.invalid("Only volume, mute and brightness writes are allowed") }
         if code == 0x8d && value != 1 && value != 2 {
             throw MixerError.invalid("Mute writes must leave the screen-blank byte zero")
         }
@@ -122,5 +122,21 @@ public struct VolumeScale: Equatable {
     }
     public func percent(raw: UInt16) -> Int {
         min(100, max(0, Int((Double(Int(raw) - Int(minimum)) * 100 / Double(maximum - minimum)).rounded())))
+    }
+}
+
+/// Brightness (VCP 0x10) shares the percent mapping, but its minimum is 0:
+/// unlike volume at maximum 254, brightness has no special minimum value.
+public struct BrightnessScale: Equatable {
+    public let maximum: UInt16
+    public init(maximum: UInt16) throws {
+        guard maximum > 0, maximum <= 254 else { throw MixerError.invalid("Unusable brightness maximum \(maximum)") }
+        self.maximum = maximum
+    }
+    public func raw(percent: Int) -> UInt16 {
+        UInt16((Double(min(100, max(0, percent))) * Double(maximum) / 100).rounded())
+    }
+    public func percent(raw: UInt16) -> Int {
+        min(100, max(0, Int((Double(raw) * 100 / Double(maximum)).rounded())))
     }
 }

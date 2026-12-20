@@ -17,9 +17,13 @@ no network access, one executable shared by the app and diagnostic CLI.
   OSD framework, resolved at runtime; a plain overlay is the fallback when that
   API is unavailable. A failed write always uses the fallback overlay.
 - Remember the selected display and last confirmed volume by EDID.
+- Settings offers volume and brightness (VCP 0x10) sliders for the selected
+  monitor, both in 1% steps with −/+ buttons; the volume icon tile toggles
+  mute. The brightness slider appears only when the monitor answers the
+  0x10 probe.
 - Inspect permissions, key capture, competing consumers, and tap recovery in Settings.
 
-No brightness, contrast, input switching, multi-monitor synchronization, login
+No contrast, input switching, multi-monitor synchronization, login
 helper, or background polling of monitor volume.
 
 ## Install (.dmg)

@@ -25,10 +25,14 @@ final class HardwareTransport: DDCTransport {
 
 struct DisplayEndpoint {
     let edid: EDID
-    let transport: HardwareTransport
+    let transport: DDCTransport
     let route: String
     let registryID: UInt64
-    var id: String { "\(edid.key):\(registryID)" }
+    var bus: UInt32? = nil
+    var id: String {
+        let base = "\(edid.key):\(registryID)"
+        return bus.map { "\(base):bus\($0)" } ?? base
+    }
 }
 
 enum DisplayDiscovery {
@@ -80,7 +84,7 @@ enum DisplayDiscovery {
             for bus in 0..<MMFramebufferBusCount(framebuffer) {
                 if let connection = MMCreateFramebuffer(framebuffer, bus) {
                     endpoints.append(DisplayEndpoint(edid: edid, transport: HardwareTransport(connection),
-                                                     route: "IOFramebuffer bus \(bus)", registryID: registryID))
+                                                     route: "IOFramebuffer bus \(bus)", registryID: registryID, bus: bus))
                 }
             }
         }

@@ -1,15 +1,17 @@
 # MonitorMixer
 
-A small, original, MIT-licensed macOS menu bar app: keyboard volume keys control
+A small, original, GPLv3-licensed macOS menu bar app: keyboard volume keys control
 one external monitor’s speakers over DDC/CI. Swift, macOS 13+, no dependencies,
 no network access, one executable shared by the app and diagnostic CLI.
 
 - F10 toggles audio mute, F11 lowers volume, F12 raises it.
 - Choose one display; the default is the first successfully probed endpoint.
 - Volume moves in 16 fixed steps of 6.25%, matching macOS's own increments.
-- On monitors without hardware mute (VCP 0x8D), F10 emulates mute by writing
-  volume 0 and restoring the previous level on the next press. The pre-mute
-  level is remembered by EDID across relaunches.
+- On monitors without hardware mute (VCP 0x8D) whose volume range supports zero,
+  F10 emulates mute by writing volume 0 and restoring the previous percentage
+  on the next press. The pre-mute percentage is remembered by EDID across
+  relaunches. For the extended 1–254 range, minimum gain does not guarantee
+  silence: without hardware mute, F10 passes through and the mute button is disabled.
 - The volume keys are only intercepted while macOS's sound output is an external
   display (HDMI/DisplayPort). With the built-in speakers, Bluetooth, USB or
   AirPlay selected, the keys pass straight through and control the Mac as usual.
@@ -18,10 +20,24 @@ no network access, one executable shared by the app and diagnostic CLI.
   API is unavailable. A failed write always uses the fallback overlay.
 - Remember the selected display and last confirmed volume by EDID.
 - Settings offers volume and brightness (VCP 0x10) sliders for the selected
-  monitor, both in 1% steps with −/+ buttons; the volume icon tile toggles
-  mute. The brightness slider appears only when the monitor answers the
-  0x10 probe.
+  monitor. Dragging either slider adjusts it in 1% steps; its −/+ buttons move
+  in 5% steps. The volume icon tile toggles mute. The brightness slider appears
+  only when the monitor answers the 0x10 probe.
 - Inspect permissions, key capture, competing consumers, and tap recovery in Settings.
+
+## License and source access
+
+MonitorMixer is free software licensed under the GNU General Public License
+v3 or later. Anyone may use, study, modify, and redistribute it under the GPLv3
+terms. Redistributed copies and derivative works must keep the copyright
+notices, include the GPLv3 license, publish their corresponding source, and
+remain licensed under GPLv3. This prevents someone from taking the code and
+releasing it as a closed-source or proprietary product under their own name.
+
+GPLv3 protects the code and attribution, but copyright does not prevent a
+different implementation of the same general idea. Keep the repository free
+of credentials and private data. Contribution rules are documented in
+[CONTRIBUTING.md](CONTRIBUTING.md). See [LICENSE](LICENSE) for the full terms.
 
 No contrast, input switching, multi-monitor synchronization, login
 helper, or background polling of monitor volume.
@@ -136,6 +152,31 @@ may work but no volume keys can be intercepted yet. If MonitorMixer is absent fr
 a privacy permission list, click **+** and select the built app; **Show app in Finder**
 in MonitorMixer Settings locates that exact bundle.
 
+## Control Center buttons
+
+On macOS 26 and later, Control Center can show two MonitorMixer controls:
+
+- **Volume Settings** opens MonitorMixer Settings at the volume controls.
+- **Brightness Settings** opens MonitorMixer Settings at the brightness controls.
+
+Add them from Control Center → **Edit Controls**. The controls are buttons,
+not replacement sliders: they open the existing MonitorMixer Settings window,
+while macOS's own Display and Sound sliders keep their normal behavior.
+
+The app remains compatible with macOS 13. The Control Center extension is
+only loaded by macOS 26 or later.
+
+## Menu-bar controls
+
+The menu bar has one combined status item: brightness symbol, brightness
+percentage, speaker symbol, and volume percentage. Click it to open a compact
+popover with volume and brightness sliders for the selected monitor. If multiple
+monitors are available, choose one in the popover. Settings, Rescan displays,
+and Quit are also available in the same popover. The sliders use the same DDC/CI
+confirmation and persistence behavior as MonitorMixer Settings. The popover uses
+the standard macOS translucent popover material and closes when another menu
+extra or outside area is clicked.
+
 ## Independent diagnostics
 
 Use the bundled binary to keep one build identity:
@@ -160,6 +201,7 @@ Separately, with no event tap running:
 "$MM" list --debug
 "$MM" get --display EDID_PREFIX
 "$MM" set-volume 25 --display EDID_PREFIX --debug
+"$MM" set-brightness 50 --display EDID_PREFIX --debug
 "$MM" mute on --display EDID_PREFIX --debug
 "$MM" mute off --display EDID_PREFIX --debug
 ```
@@ -168,8 +210,11 @@ Replace `EDID_PREFIX` with a unique hash prefix from `list`. With only one endpo
 `--display` is optional. With multiple endpoints it is required for CLI operations.
 For identical EDIDs or multiple framebuffer buses, use the **full endpoint ID**
 from `list`. Invalid arguments fail before any display access. DDC commands do
-not initialize a key tap. `set-volume` sends VCP 0x62 and verifies the resulting
-value with a separate Get VCP transaction. Exit status is nonzero on failure.
+not initialize a key tap. `set-volume` sends VCP 0x62 and `set-brightness` sends
+VCP 0x10; both verify the resulting value with a separate Get VCP transaction.
+The CLI `mute` command uses hardware VCP 0x8D and fails when that feature is
+unsupported; the GUI's F10 key and volume icon can emulate mute by setting volume
+to zero when the volume range supports it. Exit status is nonzero on failure.
 
 Turn **Debug logging** on in the GUI, or use `--debug` on a CLI command. Open
 Console.app and filter for `org.monitormixer.MonitorMixer`, or stream:
@@ -233,7 +278,9 @@ shown in Settings; it is not automatically written back at launch.
   pass through. After a DDC failure, subsequent presses pass through until a
   rescan succeeds. The press that discovered a failed link was already consumed;
   it cannot safely be replayed. Hotplug, wake, and screen changes trigger a
-  delayed rescan. Work already in progress can finish on its original target.
+  delayed rescan. New scans replace obsolete queued scans. Display changes and
+  capture-only mode cancel queued work; an OS transfer already in progress may
+  finish, but subsequent transfers and retries are skipped.
 - Set VCP has no monitor acknowledgment. MonitorMixer checks readback before
   reporting success, persisting volume, or showing a successful overlay. A bus
   write can succeed while the monitor ignores it; a mismatch is an error. A write
@@ -243,13 +290,16 @@ shown in Settings; it is not automatically written back at launch.
 - The normal volume range is 0 through the monitor-reported maximum (1–254).
   The UI scales that range to 0–100%. For a reported maximum of 254, use 1–254,
   avoiding MCCS 2.2a’s special zero/default and 255/mute values. In this range,
-  0% means minimum gain; F10 explicitly mutes. Firmware with different or
-  unreported range semantics needs hardware validation; no guessed maximum is used.
+  0% means minimum gain; F10 requires hardware mute support. Firmware with
+  different or unreported range semantics needs hardware validation; no guessed
+  maximum is used.
 - Mute is **not a generic bit toggle**. VCP 0x8D is written as `0x0001` (mute) or
   `0x0002` (unmute). The high byte stays zero so the screen-blank field is ignored.
   The volume register is unchanged. When VCP 0x8D is unreadable or reported
-  unsupported, F10 falls back to emulated mute: store the current level, write
-  volume 0, and restore the stored level on the next F10 (or on any F11/F12).
+  unsupported and the volume range supports zero, F10 falls back to emulated mute:
+  store the current percentage, write volume 0, and restore the stored percentage
+  on the next F10. F11/F12 resume from that value and apply a keyboard step.
+  Mute toggles preserve the percentage instead of snapping it to a keyboard step.
 - IOAV functions are private, dynamically resolved OS APIs. On Apple Silicon,
   discovery uses external services. A default `IOAVServiceCreate` fallback is
   allowed only with exactly one external CG display and matching EDID vendor/model.
@@ -284,7 +334,8 @@ shown in Settings; it is not automatically written back at launch.
 - `MonitorMixerCore`: original framing, parsing, EDID identity, and media-key decoding.
 - `PrivateDDC`: a small C ABI bridge plus a public Intel I²C transport.
 - `MonitorMixer`: AppKit/SwiftUI UI, serialized DDC worker, event tap, and CLI.
-- `Tests`: synthetic protocol/EDID fixtures and injected transport failures.
+- `Tests`: synthetic protocol/EDID fixtures, injected transport failures, and
+  application-state tests for asynchronous completions, cancellation, and mute.
 - `Packaging` and `scripts`: bundle metadata and reproducible local packaging.
 
 Implemented from protocol descriptions and OS API surfaces, not ported from an

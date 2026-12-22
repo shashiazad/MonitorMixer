@@ -59,14 +59,18 @@ public final class DDCClient {
     private let transport: DDCTransport
     private let pause: (TimeInterval) -> Void
     private let log: (String) -> Void
+    private let checkCancellation: () throws -> Void
     public init(transport: DDCTransport, pause: @escaping (TimeInterval) -> Void = Thread.sleep,
-                log: @escaping (String) -> Void = { _ in }) {
+                log: @escaping (String) -> Void = { _ in },
+                checkCancellation: @escaping () throws -> Void = {}) {
         self.transport = transport; self.pause = pause; self.log = log
+        self.checkCancellation = checkCancellation
     }
     private func retry<T>(_ operation: () throws -> T) throws -> T {
         for attempt in 1...3 {
-            do { return try operation() }
+            do { try checkCancellation(); return try operation() }
             catch {
+                if error is CancellationError { throw error }
                 log("DDC attempt \(attempt)/3 failed: \(error.localizedDescription)")
                 if case MixerError.unsupported = error { throw error }
                 if attempt == 3 { throw error }
@@ -84,6 +88,7 @@ public final class DDCClient {
         try retry {
             try send(DDCFrame.get(code))
             pause(0.05)
+            try checkCancellation()
             let bytes = try transport.read(count: 11)
             log("RX " + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
             // Also space a retry or a subsequent request after malformed replies.
@@ -112,6 +117,8 @@ public final class DDCClient {
 public struct VolumeScale: Equatable {
     public let maximum: UInt16
     public var minimum: UInt16 { maximum == 254 ? 1 : 0 }
+    /// The extended range's minimum is gain, not a promise of silence.
+    public var supportsEmulatedMute: Bool { minimum == 0 }
     public init(maximum: UInt16) throws {
         // 0xff is a special mute value in newer MCCS. Never send it as a volume level.
         guard maximum > 0, maximum <= 254 else { throw MixerError.invalid("Unusable volume maximum \(maximum)") }

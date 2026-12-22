@@ -4,7 +4,10 @@ import PackageDescription
 let package = Package(
     name: "MonitorMixer",
     platforms: [.macOS(.v13)],
-    products: [.executable(name: "MonitorMixer", targets: ["MonitorMixer"])],
+    products: [
+        .executable(name: "MonitorMixer", targets: ["MonitorMixer"]),
+        .executable(name: "MonitorMixerControls", targets: ["MonitorMixerControls"])
+    ],
     targets: [
         .target(name: "MonitorMixerCore"),
         .target(name: "PrivateDDC", linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("CoreFoundation")]),
@@ -12,6 +15,10 @@ let package = Package(
         .executableTarget(name: "MonitorMixer", dependencies: ["MonitorMixerCore", "PrivateDDC", "PrivateOSD"],
                           linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("ApplicationServices"),
                                            .linkedFramework("CoreAudio")]),
-        .testTarget(name: "MonitorMixerCoreTests", dependencies: ["MonitorMixerCore"])
+        .executableTarget(name: "MonitorMixerControls",
+                          linkerSettings: [.linkedFramework("AppIntents"), .linkedFramework("SwiftUI"),
+                                           .linkedFramework("WidgetKit")]),
+        .testTarget(name: "MonitorMixerCoreTests", dependencies: ["MonitorMixerCore"]),
+        .testTarget(name: "MonitorMixerTests", dependencies: ["MonitorMixer"])
     ]
 )

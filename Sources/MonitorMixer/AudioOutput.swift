@@ -58,7 +58,7 @@ struct AudioOutput {
 /// Calls `onChange` on the main queue whenever the default output device changes,
 /// so the UI and key routing react immediately instead of waiting for the poll.
 final class AudioOutputWatcher {
-    var onChange: () -> Void = {}
+    var onChange: @MainActor () -> Void = {}
     private var listener: AudioObjectPropertyListenerBlock?
     private var address = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyDefaultOutputDevice,

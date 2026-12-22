@@ -5,16 +5,19 @@ final class MediaKeyTap {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var ownedPresses: [VolumeKey: Bool] = [:]
-    var shouldConsume: (VolumeKey) -> Bool = { _ in false }
-    var onKey: (MediaKey, Bool) -> Void = { _, _ in }
-    var onRecovery: () -> Void = {}
+    var shouldConsume: @MainActor (VolumeKey) -> Bool = { _ in false }
+    var onKey: @MainActor (MediaKey, Bool) -> Void = { _, _ in }
+    var onRecovery: @MainActor () -> Void = {}
     var isRunning: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     func start(listenOnly: Bool = false) throws {
         stop()
         let callback: CGEventTapCallBack = { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }
-            return Unmanaged<MediaKeyTap>.fromOpaque(context).takeUnretainedValue().receive(type, event)
+            // The source is installed exclusively on the main run loop below.
+            return MainActor.assumeIsolated {
+                Unmanaged<MediaKeyTap>.fromOpaque(context).takeUnretainedValue().receive(type, event)
+            }
         }
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
                                            options: listenOnly ? .listenOnly : .defaultTap,
@@ -32,7 +35,7 @@ final class MediaKeyTap {
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         source = nil; tap = nil; ownedPresses.removeAll()
     }
-    private func receive(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
+    @MainActor private func receive(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             DebugLog.shared.write("Tap auto-disabled (\(type.rawValue)); re-enabled", always: true)
@@ -49,7 +52,7 @@ final class MediaKeyTap {
         if !key.isDown { ownedPresses[key.key] = nil }
         return consume ? nil : Unmanaged.passUnretained(event)
     }
-    func simulateRecovery() {
+    @MainActor func simulateRecovery() {
         guard let tap, let event = CGEvent(source: nil) else { return }
         CGEvent.tapEnable(tap: tap, enable: false)
         _ = receive(.tapDisabledByTimeout, event)

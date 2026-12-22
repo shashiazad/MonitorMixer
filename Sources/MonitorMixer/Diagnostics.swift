@@ -63,13 +63,22 @@ struct PermissionStatus {
     /// Clears MonitorMixer's own privacy entries so a fresh, un-stale grant can be
     /// made. Useful after replacing the app with a new build (a changed signature
     /// looks like a different app to macOS). Operates only on this bundle id.
-    static func resetPrivacy(bundleID: String) {
-        for service in ["Accessibility", "ListenEvent"] {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-            process.arguments = ["reset", service, bundleID]
-            try? process.run()
-            process.waitUntilExit()
+    static func resetPrivacy(bundleID: String, completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result<Void, Error> {
+                for service in ["Accessibility", "ListenEvent"] {
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                    process.arguments = ["reset", service, bundleID]
+                    try process.run()
+                    process.waitUntilExit()
+                    guard process.terminationStatus == 0 else {
+                        throw NSError(domain: "MonitorMixer.PermissionReset", code: Int(process.terminationStatus),
+                                      userInfo: [NSLocalizedDescriptionKey: "Could not reset \(service) (exit \(process.terminationStatus))."])
+                    }
+                }
+            }
+            DispatchQueue.main.async { completion(result) }
         }
     }
 }

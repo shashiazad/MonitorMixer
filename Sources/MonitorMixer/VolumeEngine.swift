@@ -11,9 +11,11 @@ final class Monitor {
     var rawBrightness: UInt16?
     var brightnessScale: BrightnessScale?
     var brightnessIssue: String?
-    init(endpoint: DisplayEndpoint) throws {
+    var brightnessVerified = true
+    init(endpoint: DisplayEndpoint, checkCancellation: @escaping () throws -> Void = {}) throws {
         self.endpoint = endpoint
-        client = DDCClient(transport: endpoint.transport, log: { DebugLog.shared.write($0) })
+        client = DDCClient(transport: endpoint.transport, log: { DebugLog.shared.write($0) },
+                           checkCancellation: checkCancellation)
         let volume = try client.get(0x62)
         scale = try VolumeScale(maximum: volume.maximum)
         guard volume.current <= volume.maximum else { throw MixerError.invalid("Monitor volume is outside its reported range") }
@@ -23,6 +25,7 @@ final class Monitor {
             muted = value == 1 ? true : value == 2 ? false : nil
             if muted == nil { muteIssue = "The monitor returned an unknown mute state." }
         } catch {
+            if error is CancellationError { throw error }
             muted = nil
             if case MixerError.unsupported(0x8d) = error {
                 muteIssue = "The monitor reports independent mute (VCP 0x8D) as unsupported."
@@ -40,6 +43,7 @@ final class Monitor {
             brightnessScale = scale
             rawBrightness = brightness.current
         } catch {
+            if error is CancellationError { throw error }
             brightnessScale = nil
             rawBrightness = nil
             if case MixerError.unsupported(0x10) = error {
@@ -58,7 +62,8 @@ final class Monitor {
         MonitorSnapshot(id: endpoint.id, key: endpoint.edid.key, name: endpoint.edid.name,
                         vendor: endpoint.edid.vendor, lenovo: endpoint.edid.isLenovoL27h4A,
                         percent: scale.percent(raw: rawVolume), muted: muted, muteIssue: muteIssue, route: endpoint.route,
-                        brightnessPercent: brightnessPercent, brightnessIssue: brightnessIssue)
+                        brightnessPercent: brightnessPercent, brightnessIssue: brightnessIssue,
+                        supportsEmulatedMute: scale.supportsEmulatedMute)
     }
 }
 
@@ -74,45 +79,97 @@ struct MonitorSnapshot: Identifiable {
     let route: String
     let brightnessPercent: Int?
     let brightnessIssue: String?
+    let supportsEmulatedMute: Bool
+    var canMute: Bool { muted != nil || supportsEmulatedMute }
+}
+
+protocol VolumeEngineProtocol: AnyObject {
+    func cancelPending()
+    func scan(completion: @escaping @MainActor ([MonitorSnapshot], [String]) -> Void)
+    func refresh(id: String, completion: @escaping @MainActor (Result<MonitorSnapshot, Error>) -> Void)
+    func apply(id: String, percent: Int, muted: Bool?, completion: @escaping @MainActor (Result<MonitorSnapshot, Error>) -> Void)
+    func applyBrightness(id: String, percent: Int, completion: @escaping @MainActor (Result<MonitorSnapshot, Error>) -> Void)
+}
+
+/// Cancellation is checked before each transfer; an OS call already in progress
+/// is allowed to return. The lock is never held during hardware access.
+private final class WorkToken {
+    private let lock = NSLock()
+    private var cancelled = false
+    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return cancelled
+    }
+    func check() throws {
+        if isCancelled { throw CancellationError() }
+    }
 }
 
 /// All handles, probes, retries, and writes stay on this queue.
-final class VolumeEngine {
-    private let queue = DispatchQueue(label: "org.monitormixer.ddc", qos: .userInitiated)
+final class VolumeEngine: VolumeEngineProtocol {
+    private let queue: DispatchQueue
+    private let discover: () -> [DisplayEndpoint]
+    private let tokenLock = NSLock()
+    private var token = WorkToken()
     private var monitors: [String: Monitor] = [:]
-    func refresh(id: String, completion: @escaping (Result<MonitorSnapshot, Error>) -> Void) {
+
+    init(queue: DispatchQueue = DispatchQueue(label: "org.monitormixer.ddc", qos: .userInitiated),
+         discover: @escaping () -> [DisplayEndpoint] = { DisplayDiscovery.scan(log: { DebugLog.shared.write($0) }) }) {
+        self.queue = queue
+        self.discover = discover
+    }
+    func cancelPending() {
+        tokenLock.lock(); defer { tokenLock.unlock() }
+        token.cancel()
+        token = WorkToken()
+    }
+    private func currentToken() -> WorkToken {
+        tokenLock.lock(); defer { tokenLock.unlock() }
+        return token
+    }
+    func refresh(id: String, completion: @escaping @MainActor (Result<MonitorSnapshot, Error>) -> Void) {
+        let token = currentToken()
         queue.async {
+            guard !token.isCancelled else { return }
             let result: Result<MonitorSnapshot, Error> = Result {
                 guard let existing = self.monitors[id] else { throw MixerError.invalid("Target disconnected; rescan displays") }
-                let refreshed = try Monitor(endpoint: existing.endpoint)
+                let refreshed = try Monitor(endpoint: existing.endpoint, checkCancellation: token.check)
                 self.monitors[id] = refreshed
                 return refreshed.snapshot
             }
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async { if !token.isCancelled { completion(result) } }
         }
     }
-    func scan(completion: @escaping ([MonitorSnapshot], [String]) -> Void) {
+    func scan(completion: @escaping @MainActor ([MonitorSnapshot], [String]) -> Void) {
+        cancelPending()
+        let token = currentToken()
         queue.async {
+            guard !token.isCancelled else { return }
             self.monitors.removeAll()
             var issues: [String] = []
             var accepted: [MonitorSnapshot] = []
-            for endpoint in DisplayDiscovery.scan(log: { DebugLog.shared.write($0) }) {
+            for endpoint in self.discover() {
                 do {
-                    let monitor = try Monitor(endpoint: endpoint)
+                    try token.check()
                     guard self.monitors[endpoint.id] == nil else { continue }
+                    let monitor = try Monitor(endpoint: endpoint, checkCancellation: token.check)
                     self.monitors[endpoint.id] = monitor
                     accepted.append(monitor.snapshot)
                     DebugLog.shared.write("Ready: \(endpoint.edid.name), EDID \(endpoint.edid.key), \(endpoint.route)")
                 } catch {
+                    if error is CancellationError { return }
                     let issue = "\(endpoint.edid.name): \(error.localizedDescription)"
                     issues.append(issue); DebugLog.shared.write(issue, always: true)
                 }
             }
-            DispatchQueue.main.async { completion(accepted, issues) }
+            DispatchQueue.main.async { if !token.isCancelled { completion(accepted, issues) } }
         }
     }
-    func apply(id: String, percent: Int, muted: Bool?, completion: @escaping (Result<MonitorSnapshot, Error>) -> Void) {
+    func apply(id: String, percent: Int, muted: Bool?, completion: @escaping @MainActor (Result<MonitorSnapshot, Error>) -> Void) {
+        let token = currentToken()
         queue.async {
+            guard !token.isCancelled else { return }
             let result: Result<MonitorSnapshot, Error> = Result {
                 guard let monitor = self.monitors[id] else { throw MixerError.invalid("Target disconnected; rescan displays") }
                 let raw = monitor.scale.raw(percent: percent)
@@ -126,22 +183,26 @@ final class VolumeEngine {
                 }
                 return monitor.snapshot
             }
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async { if !token.isCancelled { completion(result) } }
         }
     }
-    func applyBrightness(id: String, percent: Int, completion: @escaping (Result<MonitorSnapshot, Error>) -> Void) {
+    func applyBrightness(id: String, percent: Int, completion: @escaping @MainActor (Result<MonitorSnapshot, Error>) -> Void) {
+        let token = currentToken()
         queue.async {
+            guard !token.isCancelled else { return }
             let result: Result<MonitorSnapshot, Error> = Result {
                 guard let monitor = self.monitors[id] else { throw MixerError.invalid("Target disconnected; rescan displays") }
                 guard let scale = monitor.brightnessScale, let current = monitor.rawBrightness else { throw MixerError.unsupported(0x10) }
                 let raw = scale.raw(percent: percent)
-                if raw != current {
+                if !monitor.brightnessVerified || raw != current {
+                    monitor.brightnessVerified = false
                     let actual = try monitor.client.setVerified(0x10, value: raw)
                     monitor.rawBrightness = actual.current
+                    monitor.brightnessVerified = true
                 }
                 return monitor.snapshot
             }
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async { if !token.isCancelled { completion(result) } }
         }
     }
 }

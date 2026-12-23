@@ -1,5 +1,22 @@
 # Validation — 2026-09-10
 
+## Code review fixes — 2026-12-22
+
+- `swift test`: 30 XCTest cases, zero failures (17 core, 13 application/worker).
+  New coverage includes exact-percentage mute restoration, unsupported emulated
+  mute, confirmation/persistence ordering, slider edits during in-flight writes,
+  selection during scanning, brightness recovery after uncertain writes,
+  cancellation before transfers, scan coalescing, and distinct framebuffer buses.
+- Release universal build passed for arm64 and x86_64. `vtool -show-build`
+  reports macOS 13.0 as the minimum for both slices; CLI `--help` passed.
+  The current SDK emits an Intel deprecation warning, but both slices build.
+- Tests use injected engines/transports and isolated preference suites. They do
+  not grant/reset permissions or write to physical monitors. Intel I²C, media-key
+  capture, overlays, permission-reset UI, and hotplug/sleep behavior still require
+  runtime hardware checks. Earlier hardware results below are historical.
+
+## Original validation
+
 Environment: Apple Silicon, macOS 26.6.2, Swift 6.3.3, Apple SDK 26.5.
 
 ## Passed

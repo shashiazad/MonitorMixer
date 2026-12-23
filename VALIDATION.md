@@ -1,8 +1,23 @@
-# Validation — 2026-09-10
+# Validation
+
+## Confirmed USB-C hardware — 2026-12-23
+
+The application has been successfully tested with the following monitors over
+USB-C:
+
+- Lenovo L27h-4A
+- BenQ EW270Q
+- Dell Pro 34 Plus Video Conferencing Monitor
+
+The tests confirmed that the app could connect to each monitor and control it
+through the supported DDC/CI path. These are confirmed working connections, not
+a blanket compatibility guarantee. Direct USB-C is the tested cable/port
+configuration; docks, adapters, KVMs, firmware, and monitor-specific feature
+support may differ.
 
 ## Code review fixes — 2026-12-22
 
-- `swift test`: 30 XCTest cases, zero failures (17 core, 13 application/worker).
+- `swift test`: 31 XCTest cases, zero failures (17 core, 14 application/worker).
   New coverage includes exact-percentage mute restoration, unsupported emulated
   mute, confirmation/persistence ordering, slider edits during in-flight writes,
   selection during scanning, brightness recovery after uncertain writes,

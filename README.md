@@ -229,7 +229,20 @@ launched from a terminal. Unrelated key events are never logged. There is no
 automatic log-file collection or upload; debug logs can include display EDID
 identifiers. Error logs remain enabled when verbose diagnostics are off.
 
-## Display identity and Lenovo L27h-4A
+## Display identity
+
+### Confirmed USB-C hardware
+
+The application has been successfully tested over USB-C with:
+
+- Lenovo L27h-4A
+- BenQ EW270Q
+- Dell Pro 34 Plus Video Conferencing Monitor
+
+These are confirmed working connections, not a promise that every monitor,
+dock, adapter, cable, or firmware revision supports the same features. Enable
+DDC/CI on the monitor and use a direct USB-C connection where possible.
+Hardware mute and brightness support remain monitor-specific.
 
 `list` prints EDID name, manufacturer, product ID, serial, base-block bytes, and
 SHA-256 identity. EDID is read from the same IOAV service used for DDC, preventing

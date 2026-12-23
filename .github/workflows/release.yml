@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: Release tag, such as v0.2.0 (required when publishing)
+        description: Semantic version tag, such as v0.0.1 (required when publishing)
         required: false
         type: string
 
@@ -32,12 +32,12 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode.app
 
       - name: Validate release tag
-        if: ${{ inputs.publish_release == true }}
+        if: ${{ inputs.publish_release == true || startsWith(github.ref, 'refs/tags/') }}
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.].*)?$ ]]; then
-            echo "A tag such as v0.2.0 is required when publishing." >&2
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "A semantic version tag such as v0.0.1 is required when publishing." >&2
             exit 1
           fi
 
@@ -47,17 +47,25 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.release_tag }}
           REF_NAME: ${{ github.ref_name }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$INPUT_TAG"
           elif [[ "$REF_NAME" == v* ]]; then
             tag="$REF_NAME"
           else
-            version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Packaging/Info.plist)
-            tag="v${version}-${RUN_NUMBER}"
+            tag=""
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Set app semantic version
+        if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.publish_release == true }}
+        env:
+          RELEASE_TAG: ${{ steps.release-tag.outputs.tag }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" Packaging/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $RUN_NUMBER" Packaging/Info.plist
 
       - name: Test
         run: swift test
@@ -76,8 +84,7 @@ jobs:
 
   publish:
     needs: dmg
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      startsWith(github.ref, 'refs/tags/') || inputs.publish_release == true }}
+    if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.publish_release == true }}
     runs-on: ubuntu-latest
     environment: release-approval
     timeout-minutes: 10

@@ -88,8 +88,14 @@ swift build && swift test          # plain SPM build and unit tests
 
 `build-app.sh` produces `dist/MonitorMixer.app` with one executable in
 `Contents/MacOS/MonitorMixer`, ad-hoc signed for local integrity. `build-dmg.sh`
-wraps that app in a drag-to-Applications disk image. Pushing a `v*` tag builds and
-attaches a universal DMG to a GitHub release (`.github/workflows/release.yml`).
+wraps that app in a drag-to-Applications disk image.
+
+Release versions use semantic version tags: `v0.0.1`, `v0.0.2`, or
+`v1.0.0`, `v1.0.1`. A push to `main` builds a development DMG artifact without
+publishing a release. Run the **Build DMG** workflow manually, choose
+`publish_release=true`, and enter a semantic version tag to build and wait for
+code-owner approval before publishing. Pushing a `vMAJOR.MINOR.PATCH` tag also
+builds and waits for approval before publishing the universal DMG.
 
 For a plain SPM build or tests:
 

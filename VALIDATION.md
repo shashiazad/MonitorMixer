@@ -15,6 +15,35 @@ a blanket compatibility guarantee. Direct USB-C is the tested cable/port
 configuration; docks, adapters, KVMs, firmware, and monitor-specific feature
 support may differ.
 
+## UI state screenshots
+
+The following screenshots document the current menu-bar and Settings states.
+They show UI behavior, not hardware compatibility.
+
+### No monitor ready
+
+The menu-bar popover shows the no-monitor state and keeps Settings, Rescan
+displays, and Quit in one standard macOS-style dialog.
+
+![MonitorMixer menu bar when no monitor is ready](docs/images/menu-bar-no-monitor.png)
+
+Settings explains the no-monitor condition and keeps keyboard-access status
+visible for setup and troubleshooting.
+
+![MonitorMixer Settings when no monitor is ready](docs/images/settings-no-monitor.png)
+
+### Connected monitor
+
+The menu-bar popover shows the selected monitor, live volume and brightness
+percentages, and standard menu actions.
+
+![MonitorMixer menu bar with a connected monitor](docs/images/menu-bar-connected.png)
+
+Settings shows the selected display, live volume and brightness sliders,
+keyboard status, and DDC/CI guidance.
+
+![MonitorMixer Settings with a connected monitor](docs/images/settings-connected.png)
+
 ## Code review fixes — 2026-12-22
 
 - `swift test`: 31 XCTest cases, zero failures (17 core, 14 application/worker).

@@ -42,6 +42,36 @@ of credentials and private data. Contribution rules are documented in
 No contrast, input switching, multi-monitor synchronization, login
 helper, or background polling of monitor volume.
 
+## Screenshots
+
+### Menu bar — no monitor ready
+
+The combined menu-bar control shows a clear "No monitor is ready" state and
+keeps Settings, Rescan displays, and Quit in the same macOS-style popover.
+
+![MonitorMixer menu bar when no monitor is ready](docs/images/menu-bar-no-monitor.png)
+
+### Settings — no monitor ready
+
+Settings explains the no-monitor condition and keeps the keyboard-access status
+visible for setup and troubleshooting.
+
+![MonitorMixer Settings when no monitor is ready](docs/images/settings-no-monitor.png)
+
+### Menu bar — connected monitor
+
+With a connected monitor, the popover shows the selected display, live volume
+and brightness percentages, and the same standard menu actions.
+
+![MonitorMixer menu bar with a connected monitor](docs/images/menu-bar-connected.png)
+
+### Settings — connected monitor
+
+Settings shows the selected display, live volume and brightness sliders,
+keyboard status, and DDC/CI guidance in one window.
+
+![MonitorMixer Settings with a connected monitor](docs/images/settings-connected.png)
+
 ## Install (.dmg)
 
 Download `MonitorMixer.dmg` from the [Releases](../../releases) page, open it, and
@@ -89,13 +119,6 @@ swift build && swift test          # plain SPM build and unit tests
 `build-app.sh` produces `dist/MonitorMixer.app` with one executable in
 `Contents/MacOS/MonitorMixer`, ad-hoc signed for local integrity. `build-dmg.sh`
 wraps that app in a drag-to-Applications disk image.
-
-Release versions use semantic version tags: `v0.0.1`, `v0.0.2`, or
-`v1.0.0`, `v1.0.1`. A push to `main` builds a development DMG artifact without
-publishing a release. Run the **Build DMG** workflow manually, choose
-`publish_release=true`, and enter a semantic version tag to build and wait for
-code-owner approval before publishing. Pushing a `vMAJOR.MINOR.PATCH` tag also
-builds and waits for approval before publishing the universal DMG.
 
 For a plain SPM build or tests:
 
